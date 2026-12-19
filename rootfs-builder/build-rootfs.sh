@@ -33,6 +33,15 @@ if [[ $(uname -m) != aarch64 && $(uname -m) != arm64 ]]; then
 fi
 mkdir -p "$work" "$cache/debootstrap" "$cache/archives/partial" "$(dirname "$output")"
 mounts=()
+mount_runtime_filesystems() {
+    for point in proc sys dev dev/pts; do
+        mkdir -p "$work/$point"
+        if ! mountpoint -q "$work/$point"; then
+            mount --bind "/$point" "$work/$point"
+            mounts+=("$work/$point")
+        fi
+    done
+}
 cleanup() {
     local status=$?
     trap - EXIT INT TERM
@@ -58,12 +67,15 @@ debootstrap --arch=arm64 --foreign --variant=minbase --components=main,contrib,n
     --include=ca-certificates,parrot-archive-keyring --keyring="$keyring" --cache-dir="$cache/debootstrap" \
     "$suite" "$work" "$mirror" /usr/share/debootstrap/scripts/sid
 install -m 0755 "$(command -v qemu-aarch64-static)" "$work/usr/bin/qemu-aarch64-static"
-for point in proc sys dev dev/pts; do
-    mkdir -p "$work/$point"
-    mount --bind "/$point" "$work/$point"
-    mounts+=("$work/$point")
-done
+mount_runtime_filesystems
 chroot "$work" /debootstrap/debootstrap --second-stage
+# The second stage cleans up its own /proc and /sys mounts; mount ours only after it returns.
+for ((i=${#mounts[@]}-1; i>=0; i--)); do
+    if mountpoint -q "${mounts[i]}"; then umount "${mounts[i]}"; fi
+done
+mounts=()
+mount_runtime_filesystems
+chroot "$work" /usr/bin/test -d /dev/fd || die 'Chroot /dev/fd unavailable after mounting /proc and /dev'
 cp --dereference /etc/resolv.conf "$work/etc/resolv.conf"
 install -m 0644 "$here/packages.list" "$work/tmp/parrothunter-packages.list"
 install -m 0755 "$here/customize-chroot.sh" "$work/tmp/customize-chroot.sh"

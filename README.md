@@ -56,8 +56,8 @@ does not include the rootfs in GitHub source or the Magisk ZIP.
    after checking its sidecar SHA-256.
 3. Open ParrotHunter, inspect root/module status and start the chroot.
 4. Open Terminal. It selects `parrot-boot --shell` when the chroot is mounted;
-   otherwise it falls back to an Android app shell. HOME, TERM, LANG and PATH
-   are set explicitly in both modes.
+   otherwise it opens an Android root shell, or an app shell if root is denied.
+   HOME, TERM, LANG and PATH are set explicitly in both modes.
 5. Set a VNC password with `parrot-kex passwd`, then use `parrot-kex start`.
    KeX listens on `127.0.0.1:5901`.
 

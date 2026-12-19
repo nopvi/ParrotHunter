@@ -45,7 +45,7 @@ jobs:
         run: |
           bash -n rootfs-builder/build-rootfs.sh rootfs-builder/customize-chroot.sh
           for script in chroot-scripts/parrot-*; do sh -n "$script"; done
-      - name: Build signed Parrot ARM64 rootfs
+      - name: Build repository-verified Parrot ARM64 rootfs
         run: |
           sudo --preserve-env=APT_CACHE_DIR,PARROT_SUITE,PARROT_MIRROR \
             ./rootfs-builder/build-rootfs.sh
@@ -84,6 +84,8 @@ jobs:
           distribution: temurin
           java-version: '17'
       - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
       - name: Install Android SDK packages
         run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0' 'ndk;27.2.12479018'
       - uses: gradle/actions/setup-gradle@v4

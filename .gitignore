@@ -30,6 +30,7 @@
 _refs/
 **/build/
 **/.gradle/
+**/.kotlin/
 **/.cxx/
 **/local.properties
 **/__pycache__/

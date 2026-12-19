@@ -65,35 +65,49 @@ class ParrotSession(private val context: Context) {
 
     fun start(onMessage: (String) -> Unit) {
         executor.submit {
-            val rootArgs = runCatching { RootExecutor.rootPrefix() }.getOrNull()
-            val preferred = rootArgs?.let { RootExecutor.run("command -v parrot-boot >/dev/null 2>&1 && parrot-boot --status") }
-            val inChroot = preferred?.ok == true
-            val command = if (inChroot) listOf("parrot-boot", "--shell") else listOf("/system/bin/sh", "-i")
-            if (!inChroot) onMessage("Root or mounted chroot unavailable: opened an Android app shell. Start the chroot from the dashboard to enter Parrot.")
-            val env = if (inChroot) arrayOf(
-                "HOME=/home/parrot", "TERM=xterm-256color", "LANG=C.UTF-8",
-                "PATH=/data/adb/modules/parrothunter/system/bin/ph-tools:/data/adb/modules/parrothunter/system/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/system/bin:/system/xbin:/sbin:/data/adb/magisk",
-            ) else arrayOf(
-                "HOME=${context.filesDir.absolutePath}", "TERM=xterm-256color", "LANG=C.UTF-8",
-                "PATH=/system/bin:/system/xbin:/sbin:/data/adb/magisk:${System.getenv("PATH").orEmpty()}",
-                "ANDROID_ROOT=/system", "ANDROID_DATA=/data",
-            )
             runCatching {
-                val root = rootArgs
-                val shell = if (root == null) command.first() else root.first()
+                val rootArgs = runCatching { RootExecutor.rootPrefix() }.getOrNull()
+                val preferred = rootArgs?.let { RootExecutor.run("command -v parrot-boot >/dev/null 2>&1 && parrot-boot --status") }
+                val inChroot = preferred?.ok == true
+                val env = if (inChroot) arrayOf(
+                    "HOME=/home/parrot", "TERM=xterm-256color", "LANG=C.UTF-8",
+                    "PATH=/data/adb/modules/parrothunter/system/bin/ph-tools:/data/adb/modules/parrothunter/system/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/system/bin:/system/xbin:/sbin:/data/adb/magisk",
+                ) else arrayOf(
+                    "HOME=${context.filesDir.absolutePath}", "TERM=xterm-256color", "LANG=C.UTF-8",
+                    "PATH=/system/bin:/system/xbin:/sbin:/data/adb/magisk:${System.getenv("PATH").orEmpty()}",
+                    "ANDROID_ROOT=/system", "ANDROID_DATA=/data",
+                )
+                val target = view ?: error("Terminal view is no longer available")
+                val shell = if (rootArgs == null) "/system/bin/sh" else rootArgs.first()
                 val rootCommand = if (inChroot) "exec parrot-boot --shell" else "exec /system/bin/sh -i"
-                val args = if (root == null) arrayOf("sh") else (root + rootCommand).toTypedArray()
+                val args = if (rootArgs == null) arrayOf("sh") else (rootArgs + rootCommand).toTypedArray()
                 val cwd = if (inChroot) "/data/local/parrothunter" else context.filesDir.absolutePath
-                val started = TerminalSession(shell, cwd, args, env, 10000, callbacks)
-                session = started
-                starting = false
-                started.updateSize(80, 24, 10, 20)
-                view?.post { view?.attachSession(started) }
-            }.onFailure { onMessage("Could not start PTY: ${it.message}") }
+                target.post {
+                    if (view !== target) return@post
+                    runCatching {
+                        // TerminalSession creates an Android Handler in its constructor, so bind it to the UI looper.
+                        val started = TerminalSession(shell, cwd, args, env, 10000, callbacks)
+                        session = started
+                        started.updateSize(80, 24, 10, 20)
+                        starting = false
+                        target.attachSession(started)
+                        onMessage(when {
+                            inChroot -> "Parrot chroot terminal"
+                            rootArgs != null -> "Android root shell. Start the chroot from the dashboard to enter Parrot."
+                            else -> "Root unavailable: Android app shell. Grant root access and start the chroot to enter Parrot."
+                        })
+                    }.onFailure {
+                        starting = false
+                        session?.finishIfRunning()
+                        session = null
+                        onMessage("Could not start PTY: ${it.message}")
+                    }
+                }
+            }.onFailure { starting = false; onMessage("Could not start PTY: ${it.message}") }
         }
     }
 
     fun write(text: String) { val bytes = text.toByteArray(Charsets.UTF_8); session?.write(bytes, 0, bytes.size) }
     fun running() = starting || session?.isRunning == true
-    fun close() { session?.finishIfRunning(); session = null; view = null; executor.shutdownNow() }
+    fun close() { starting = false; session?.finishIfRunning(); session = null; view = null; executor.shutdownNow() }
 }

@@ -1,6 +1,7 @@
 package dev.nopvi.parrothunter.dex
 
 import android.os.Bundle
+import android.content.Intent
 import dev.nopvi.parrothunter.core.Screen
 import java.io.File
 
@@ -14,6 +15,11 @@ class DexActivity : Screen() {
         path = field("Private app path, e.g. /data/user/0/dev.nopvi.parrothunter/files/payload.dex")
         val mainClass = field("DEX/JAR main class (required for bytecode execution)")
         args = field("Arguments (space separated; quote paths in payload code)")
+        button("Import payload from device storage") {
+            val picker = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
+            @Suppress("DEPRECATION")
+            startActivityForResult(picker, IMPORT_REQUEST)
+        }
         button("Inspect + SHA-256") {
             task("Inspecting") {
                 val info = PayloadInspector.inspect(this, checkedPath())
@@ -61,4 +67,43 @@ class DexActivity : Screen() {
         }
     }
     private fun splitArgs() = args.text.toString().trim().split(Regex("\\s+"), limit = 100).filter(String::isNotBlank)
+
+    @Deprecated("Uses the platform document picker on API 26")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != IMPORT_REQUEST || resultCode != RESULT_OK || data?.data == null) return
+        val uri = data.data!!
+        task("Importing payload") {
+            val displayName = contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)
+                ?.use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
+                .orEmpty()
+            val extension = displayName.substringAfterLast('.', "").lowercase()
+            require(extension in setOf("dex", "jar", "apk", "sh", "py", "bin")) { "Choose a .dex, .jar, .apk, .sh, .py, or .bin file" }
+            val directory = File(filesDir, "payloads").apply { mkdirs() }
+            val imported = File(directory, "${java.util.UUID.randomUUID()}.$extension")
+            val input = contentResolver.openInputStream(uri) ?: error("Could not read selected file")
+            try {
+                input.use { source -> imported.outputStream().buffered().use { output ->
+                    val buffer = ByteArray(64 * 1024)
+                    var total = 0L
+                    while (true) {
+                        val count = source.read(buffer)
+                        if (count < 0) break
+                        total += count
+                        require(total <= 256L * 1024 * 1024) { "Payload exceeds 256 MiB" }
+                        output.write(buffer, 0, count)
+                    }
+                    require(total > 0) { "Selected file is empty" }
+                } }
+                val info = PayloadInspector.inspect(this, imported)
+                runOnUiThread { path.setText(imported.absolutePath) }
+                "Imported ${info.type} (${info.size} bytes)\nSHA-256: ${info.sha256}"
+            } catch (e: Exception) {
+                imported.delete()
+                throw e
+            }
+        }
+    }
+
+    companion object { private const val IMPORT_REQUEST = 5201 }
 }
