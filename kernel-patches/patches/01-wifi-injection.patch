@@ -1,0 +1,26 @@
+From: ParrotHunter <nopvi@users.noreply.github.com>
+Subject: [PATCH 1/2] add external mac80211 radio configuration fragment
+
+Upstream mac80211 supplies monitor/radiotap transmit support. This adds an
+opt-in fragment, not a vendor fullmac bypass or a universal injection patch.
+
+diff --git a/scripts/parrothunter/wifi.config b/scripts/parrothunter/wifi.config
+new file mode 100644
+--- /dev/null
++++ b/scripts/parrothunter/wifi.config
+@@ -0,0 +1,15 @@
++CONFIG_WIRELESS=y
++CONFIG_WLAN=y
++CONFIG_CFG80211=m
++CONFIG_CFG80211_WEXT=y
++CONFIG_MAC80211=m
++CONFIG_MAC80211_MESH=y
++CONFIG_WLAN_VENDOR_ATH=y
++CONFIG_ATH_COMMON=m
++CONFIG_ATH9K_HW=m
++CONFIG_ATH9K_COMMON=m
++CONFIG_ATH9K_HTC=m
++CONFIG_WLAN_VENDOR_MEDIATEK=y
++CONFIG_MT76_CORE=m
++CONFIG_MT76_USB=m
++CONFIG_MT76x2U=m

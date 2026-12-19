@@ -1,0 +1,25 @@
+#!/system/bin/sh
+set -euo pipefail
+. "$(dirname -- "$0")/parrot-common"
+action=${1:-status}
+[ "$#" -le 1 ] || ph_die 'Usage: parrot-kex [start|stop|status|passwd]'
+case "$action" in start|stop|status|passwd) :;; *) ph_die 'Usage: parrot-kex [start|stop|status|passwd]';; esac
+ph_root
+"$PH_BIN/parrot-boot" --status >/dev/null || ph_die 'Start the chroot first: parrot-boot --mount'
+user_run() { ph_chroot /usr/sbin/runuser -u parrot -- /usr/bin/env HOME=/home/parrot USER=parrot LOGNAME=parrot \
+    "TERM=${TERM:-xterm-256color}" LANG=C.UTF-8 PATH=/usr/local/bin:/usr/bin:/bin "$@"; }
+case "$action" in
+    passwd) user_run /usr/bin/tigervncpasswd /home/parrot/.vnc/passwd;;
+    start)
+        [ -s "$PH_ROOT/home/parrot/.vnc/passwd" ] || ph_die 'Set a password first in Terminal: parrot-kex passwd'
+        geometry=${PARROT_KEX_GEOMETRY:-1280x720}
+        case "$geometry" in *[!0-9x]*|'') ph_die 'Invalid geometry';; esac
+        user_run /usr/bin/tigervncserver :1 -localhost yes -geometry "$geometry" -depth 24 \
+            -SecurityTypes VncAuth -PasswordFile /home/parrot/.vnc/passwd -xstartup /home/parrot/.vnc/xstartup
+        ph_log 'KeX: connect a VNC client to 127.0.0.1:5901';;
+    stop)
+        if user_run /usr/bin/tigervncserver -list | grep -Eq '(^|[[:space:]]):1([[:space:]]|$)'; then
+            user_run /usr/bin/tigervncserver -kill :1
+        else ph_log 'KeX already stopped'; fi;;
+    status) user_run /usr/bin/tigervncserver -list;;
+esac

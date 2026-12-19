@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "items": [
+    {"id":"nmap","name":"Nmap","kind":"apt","description":"Network discovery and security auditing suite"},
+    {"id":"tshark","name":"TShark","kind":"apt","description":"Wireshark command-line packet analyzer"},
+    {"id":"aircrack-ng","name":"Aircrack-ng","kind":"apt","description":"Wireless network assessment tools"},
+    {"id":"sqlmap","name":"sqlmap","kind":"apt","description":"SQL injection testing tool"},
+    {"id":"python3","name":"Python 3","kind":"apt","description":"Python interpreter and runtime"},
+    {"id":"xfce4","name":"XFCE desktop","kind":"apt","description":"Lightweight desktop for the KeX VNC session"},
+    {"id":"rootfs-arm64","name":"Parrot ARM64 rootfs","kind":"rootfs","description":"Import a locally built archive and verify its SHA-256 sidecar"}
+  ]
+}

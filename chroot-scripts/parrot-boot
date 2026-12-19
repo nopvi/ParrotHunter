@@ -1,0 +1,68 @@
+#!/system/bin/sh
+set -euo pipefail
+. "$(dirname -- "$0")/parrot-common"
+mode=${1:---mount}
+case "$mode" in --help) echo 'Usage: parrot-boot [--mount | --status | --shell | --exec COMMAND [ARG...]]'; exit 0;; --mount|--status|--shell|--exec) shift "$(( $# > 0 ? 1 : 0 ))";; *) ph_die "Unknown mode: $mode";; esac
+ph_root
+ph_need mountpoint mount umount grep tac
+if [ "$mode" = --status ]; then
+    for point in /proc /sys /dev /dev/pts /sdcard; do
+        mountpoint -q "$PH_ROOT$point" || { ph_log 'Chroot is not fully mounted'; exit 1; }
+    done
+    ph_log "Mounted: $PH_ROOT"
+    exit 0
+fi
+[ -x "$PH_ROOT/bin/bash" ] && [ -f "$PH_ROOT/etc/parrothunter/release" ] || ph_die "Parrot rootfs not installed at $PH_ROOT"
+ph_lock
+touch "$PH_LEDGER"
+new_mounts="$PH_STATE/new-mounts.$$"
+: > "$new_mounts"
+rollback() {
+    status=$?
+    trap - EXIT INT TERM
+    if [ "$status" != 0 ]; then
+        tac "$new_mounts" | while IFS= read -r target; do
+            if mountpoint -q "$target"; then umount "$target" || ph_log "Rollback: busy mount retained at $target" >&2; fi
+        done
+        ph_log 'Mount operation failed; retained ledger can be cleaned with parrot-kill' >&2
+    fi
+    rm -f "$new_mounts"
+    rmdir "$PH_STATE/mount.lock"
+    exit "$status"
+}
+trap rollback EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+bind_one() {
+    source=$1 target=$2
+    if mountpoint -q "$target"; then
+        grep -Fxq "$target" "$PH_LEDGER" || ph_die "Unmanaged mount at $target; refusing to reuse it"
+        return
+    fi
+    mount --bind "$source" "$target"
+    printf '%s\n' "$target" >> "$new_mounts"
+    grep -Fxq "$target" "$PH_LEDGER" || printf '%s\n' "$target" >> "$PH_LEDGER"
+    mount --make-private "$target"
+}
+for point in proc sys dev dev/pts sdcard; do
+    [ -d "/$point" ] || ph_die "Host directory missing: /$point"
+    ph_target "$point"
+    bind_one "/$point" "$PH_ROOT/$point"
+done
+ph_target data/local/tmp
+if [ -d /data/local/tmp ]; then bind_one /data/local/tmp "$PH_ROOT/data/local/tmp"; fi
+[ ! -L "$PH_ROOT/etc" ] && [ ! -L "$PH_ROOT/etc/resolv.conf" ] || ph_die 'resolv.conf must be a regular rootfs file'
+dns1=${PARROT_DNS1:-1.1.1.1} dns2=${PARROT_DNS2:-9.9.9.9}
+case "$dns1$dns2" in *[!0-9a-fA-F.:]*) ph_die 'Invalid DNS address';; esac
+printf 'nameserver %s\nnameserver %s\n' "$dns1" "$dns2" > "$PH_ROOT/etc/resolv.conf"
+rm -f "$new_mounts"
+ph_unlock
+ph_log "Mounted $PH_ROOT"
+case "$mode" in
+    --shell)
+        # HOME is translated into the chroot; TERM/LANG survive the Android -> Linux boundary.
+        ph_chroot /usr/sbin/runuser -u parrot -- /usr/bin/env HOME=/home/parrot \
+            "TERM=${TERM:-xterm-256color}" "LANG=${LANG:-C.UTF-8}" \
+            PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin /bin/bash --login;;
+    --exec) [ "$#" -gt 0 ] || ph_die '--exec needs a command'; ph_chroot "$@";;
+esac

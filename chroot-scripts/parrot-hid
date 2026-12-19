@@ -1,0 +1,62 @@
+#!/system/bin/sh
+set -euo pipefail
+. "$(dirname -- "$0")/parrot-common"
+ph_root
+ph_need cat wc ls readlink
+configfs=${PARROT_CONFIGFS:-}
+if [ -z "$configfs" ]; then
+    if [ -d /config/usb_gadget ]; then configfs=/config/usb_gadget
+    elif [ -d /sys/kernel/config/usb_gadget ]; then configfs=/sys/kernel/config/usb_gadget
+    else ph_die 'USB configfs gadget directory is not mounted'; fi
+fi
+case "$configfs" in /config/usb_gadget|/sys/kernel/config/usb_gadget) :;; *) ph_die 'Invalid USB configfs path';; esac
+gadget="$configfs/parrothunter"
+action=${1:-status}
+case "$action" in
+    status)
+        [ -c /dev/hidg0 ] && [ -r "$gadget/UDC" ] || ph_die 'ParrotHunter HID gadget is not active'
+        ph_log "HID ready: $(cat "$gadget/UDC") /dev/hidg0";;
+    enable)
+        [ "${2:-}" = --confirm ] || ph_die 'Usage: parrot-hid enable --confirm (USB connection changes)'
+        [ -d "$configfs" ] || ph_die "configfs USB gadget support is missing at $configfs"
+        [ ! -e "$gadget" ] || ph_die 'Gadget already exists; disable it before reconfiguration'
+        for udcfile in /config/usb_gadget/*/UDC; do
+            [ ! -s "$udcfile" ] || [ -z "$(cat "$udcfile")" ] || ph_die "USB controller is owned by $udcfile; disable Android USB functions explicitly first"
+        done
+        controller=${PARROT_UDC:-$(ls /sys/class/udc | head -n 1)}
+        case "$controller" in ''|*[!a-zA-Z0-9_.:-]*) ph_die 'No valid USB device controller';; esac
+        [ -e "/sys/class/udc/$controller" ] || ph_die 'Requested UDC does not exist'
+        mkdir "$gadget"
+        printf '0x1d6b\n' > "$gadget/idVendor"
+        printf '0x0104\n' > "$gadget/idProduct"
+        mkdir -p "$gadget/strings/0x409" "$gadget/configs/c.1/strings/0x409" "$gadget/functions/hid.usb0"
+        printf 'ParrotHunter\n' > "$gadget/strings/0x409/manufacturer"
+        printf 'ParrotHunter keyboard\n' > "$gadget/strings/0x409/product"
+        printf 'HID\n' > "$gadget/configs/c.1/strings/0x409/configuration"
+        printf '1\n' > "$gadget/functions/hid.usb0/protocol"
+        printf '1\n' > "$gadget/functions/hid.usb0/subclass"
+        printf '8\n' > "$gadget/functions/hid.usb0/report_length"
+        printf '\005\001\011\006\241\001\005\007\031\340\051\347\025\000\045\001\165\001\225\010\201\002\225\001\165\010\201\001\225\005\165\001\005\010\031\001\051\005\221\002\225\001\165\003\221\001\225\006\165\010\025\000\045\145\005\007\031\000\051\145\201\000\300' > "$gadget/functions/hid.usb0/report_desc"
+        ln -s "$gadget/functions/hid.usb0" "$gadget/configs/c.1/hid.usb0"
+        printf '%s\n' "$controller" > "$gadget/UDC"
+        ph_log 'HID enabled; no payload was sent';;
+    send)
+        [ "$#" = 3 ] && [ "$3" = --confirm ] || ph_die 'Usage: parrot-hid send FILE.bin --confirm'
+        [ -c /dev/hidg0 ] && [ -r "$gadget/UDC" ] || ph_die 'Enable the ParrotHunter HID gadget first'
+        [ -f "$2" ] && [ ! -L "$2" ] || ph_die 'Payload must be a regular report file'
+        size=$(wc -c < "$2")
+        [ "$size" -gt 0 ] && [ "$size" -le 65536 ] && [ "$((size % 8))" = 0 ] || ph_die 'Payload must contain 8-byte keyboard reports (maximum 64 KiB)'
+        # dd writes one keyboard report at a time, not one oversized gadget write.
+        ph_need dd timeout
+        trap "printf '\\000\\000\\000\\000\\000\\000\\000\\000' > /dev/hidg0" EXIT
+        timeout 30 dd if="$2" of=/dev/hidg0 bs=8
+        ph_log 'Reports sent';;
+    disable)
+        [ "${2:-}" = --confirm ] || ph_die 'Usage: parrot-hid disable --confirm'
+        [ -d "$gadget" ] || { ph_log 'Already disabled'; exit 0; }
+        printf '' > "$gadget/UDC"
+        rm -f "$gadget/configs/c.1/hid.usb0"
+        rmdir "$gadget/functions/hid.usb0" "$gadget/configs/c.1/strings/0x409" "$gadget/configs/c.1" "$gadget/strings/0x409" "$gadget"
+        ph_log 'HID disabled; Android USB functions were not modified';;
+    *) ph_die 'Usage: parrot-hid {status|enable --confirm|send FILE.bin --confirm|disable --confirm}';;
+esac

@@ -1,0 +1,26 @@
+#!/system/bin/sh
+set -euo pipefail
+. "$(dirname -- "$0")/parrot-common"
+[ "$#" = 0 ] || ph_die 'Usage: parrot-kill (stop KeX and exit terminals first)'
+ph_root
+ph_need mountpoint umount tac grep
+ph_lock
+if [ ! -f "$PH_LEDGER" ]; then ph_log 'No managed mounts'; exit 0; fi
+remaining="$PH_STATE/remaining.$$"
+: > "$remaining"
+failed=0
+while IFS= read -r target; do
+    [ -n "$target" ] || continue
+    case "$target" in "$PH_ROOT"|"$PH_ROOT"/*) :;; *) ph_die "Invalid ledger entry: $target";; esac
+    if mountpoint -q "$target" && ! umount "$target"; then
+        ph_log "Busy: $target (exit terminals / stop KeX and retry)" >&2
+        printf '%s\n' "$target" >> "$remaining"
+        failed=1
+    fi
+done <<EOF
+$(tac "$PH_LEDGER")
+EOF
+tac "$remaining" > "$PH_LEDGER"
+rm -f "$remaining"
+[ "$failed" = 0 ] || exit 1
+ph_log 'Chroot unmounted (no forced or lazy unmounts)'

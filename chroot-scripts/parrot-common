@@ -1,0 +1,50 @@
+#!/system/bin/sh
+set -euo pipefail
+PH_BIN=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
+PATH="$PH_BIN/ph-tools:${PATH:-/system/bin:/system/xbin:/sbin}"
+export PATH
+PH_ROOT=${PARROT_ROOT:-/data/local/parrothunter}
+PH_STATE=${PARROT_STATE:-/data/adb/parrothunter}
+ph_log() { printf '[parrothunter] %s\n' "$*"; }
+ph_die() { ph_log "$*" >&2; exit 1; }
+ph_need() { for ph_dep in "$@"; do command -v "$ph_dep" >/dev/null 2>&1 || ph_die "Missing dependency: $ph_dep (install the Magisk module / BusyBox applets)"; done; }
+ph_root() {
+    ph_need id readlink mkdir chmod
+    [ "$(id -u)" = 0 ] || ph_die 'Root is required; use su -mm -c (Magisk) or su -c (KernelSU)'
+    case "$PH_ROOT:$PH_STATE" in *..*|*[!a-zA-Z0-9_./:-]*) ph_die 'Unsafe rootfs/state path';; esac
+    for ph_path in "$PH_ROOT" "$PH_STATE"; do
+        case "$ph_path" in /data/*|/tmp/*) :;; *) ph_die 'Rootfs and state must be under /data or /tmp';; esac
+        [ ! -L "$ph_path" ] || ph_die "Refusing symlink: $ph_path"
+    done
+    mkdir -p "$PH_STATE"
+    chmod 0700 "$PH_STATE"
+    PH_STATE=$(readlink -f "$PH_STATE")
+    [ ! -d "$PH_ROOT" ] || PH_ROOT=$(readlink -f "$PH_ROOT")
+    case "$PH_ROOT:$PH_STATE" in *..*|*[!a-zA-Z0-9_./:-]*) ph_die 'Unsafe canonical path';; esac
+    case "$PH_ROOT" in /data/*|/tmp/*) :;; *) ph_die 'Rootfs resolves outside /data or /tmp';; esac
+    case "$PH_STATE" in /data/*|/tmp/*) :;; *) ph_die 'State resolves outside /data or /tmp';; esac
+    PH_LEDGER="$PH_STATE/mounts"
+}
+ph_lock() {
+    mkdir "$PH_STATE/mount.lock" 2>/dev/null || ph_die "Another mount operation is active: $PH_STATE/mount.lock"
+    trap 'rmdir "$PH_STATE/mount.lock"' EXIT
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+}
+ph_unlock() { rmdir "$PH_STATE/mount.lock"; trap - EXIT INT TERM; }
+ph_target() {
+    ph_check=$PH_ROOT
+    ph_old_ifs=$IFS; IFS=/
+    for ph_component in $1; do
+        ph_check="$ph_check/$ph_component"
+        [ ! -L "$ph_check" ] || ph_die "Mount target is a symlink: $ph_check"
+    done
+    IFS=$ph_old_ifs
+    mkdir -p "$PH_ROOT/$1"
+}
+ph_chroot() {
+    ph_need chroot
+    chroot "$PH_ROOT" /usr/bin/env -i HOME=/root USER=root LOGNAME=root \
+        "TERM=${TERM:-xterm-256color}" "LANG=${LANG:-C.UTF-8}" \
+        PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin "$@"
+}

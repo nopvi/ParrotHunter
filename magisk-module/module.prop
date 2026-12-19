@@ -1,0 +1,6 @@
+id=parrothunter
+name=ParrotHunter
+version=1.0.0
+versionCode=1
+author=nopvi
+description=Parrot ARM64 chroot launchers, KeX helpers and cyan/teal boot animation

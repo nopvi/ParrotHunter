@@ -1,0 +1,20 @@
+From: ParrotHunter <nopvi@users.noreply.github.com>
+Subject: [PATCH 2/2] add opt-in configfs HID and NCM configuration fragment
+
+Use the upstream configfs HID function. Device USB role/UDC ownership remains
+under Android's control; no gadget is enabled merely by compiling this fragment.
+
+diff --git a/scripts/parrothunter/usb.config b/scripts/parrothunter/usb.config
+new file mode 100644
+--- /dev/null
++++ b/scripts/parrothunter/usb.config
+@@ -0,0 +1,9 @@
++CONFIG_USB=y
++CONFIG_USB_GADGET=y
++CONFIG_CONFIGFS_FS=y
++CONFIG_USB_CONFIGFS=y
++CONFIG_USB_CONFIGFS_F_HID=y
++CONFIG_USB_CONFIGFS_NCM=y
++CONFIG_USB_F_HID=m
++CONFIG_USB_F_NCM=m
++CONFIG_USB_G_NCM=m

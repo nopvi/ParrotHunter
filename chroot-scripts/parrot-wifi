@@ -1,0 +1,21 @@
+#!/system/bin/sh
+set -euo pipefail
+. "$(dirname -- "$0")/parrot-common"
+ph_root
+action=${1:-status} iface=${2:-wlan1}
+case "$iface" in ''|*[!a-zA-Z0-9_.-]*) ph_die 'Invalid interface';; esac
+[ -d "/sys/class/net/$iface" ] || ph_die "Interface not found: $iface"
+case "$action" in
+    status) "$PH_BIN/parrot-boot" --exec /usr/sbin/iw dev "$iface" info;;
+    monitor|managed)
+        [ "${3:-}" = --confirm ] || ph_die "Usage: parrot-wifi $action INTERFACE --confirm (disconnects the interface)"
+        [ "$iface" != wlan0 ] || [ "${PARROT_ALLOW_INTERNAL_WIFI:-0}" = 1 ] || ph_die 'Use an external adapter; internal wlan0 changes are disabled by default'
+        "$PH_BIN/parrot-boot" --exec /usr/sbin/ip link set "$iface" down
+        if ! "$PH_BIN/parrot-boot" --exec /usr/sbin/iw dev "$iface" set type "$action"; then
+            "$PH_BIN/parrot-boot" --exec /usr/sbin/ip link set "$iface" up
+            ph_die 'Driver rejected interface type change'
+        fi
+        "$PH_BIN/parrot-boot" --exec /usr/sbin/ip link set "$iface" up;;
+    capabilities) "$PH_BIN/parrot-boot" --exec /usr/sbin/iw list;;
+    *) ph_die 'Usage: parrot-wifi {status|capabilities|monitor|managed} [INTERFACE] [--confirm]';;
+esac
